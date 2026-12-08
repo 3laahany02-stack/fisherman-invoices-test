@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>شيت طباعة الباركود (35×30mm) — مطابق لأودو</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./lib/xlsx.full.min.js"></script>
+  <script src="./lib/jsbarcode.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon">🏷️</div>
+        <div>
+          <h1>شيت طباعة الباركود (مقاس 35×30 مم مقسوم نصين)</h1>
+          <p>ارفع شيت إكسيل أو الصق البيانات مباشرة من Excel واطبع بالملي بنفس إعدادات أودو</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnPrintAll" class="btn btn-primary" disabled>
+          🖨️ طباعة الكل (<span id="totalLabelsCount">0</span> ستيكر)
+        </button>
+      </div>
+    </header>
+
+    <!-- Settings & Excel Bar -->
+    <section class="card controls-card">
+      <div class="excel-bar">
+        <label for="excelInput" id="dropZone" class="excel-upload">
+          <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" hidden />
+          <span>📂 رفع شيت إكسيل (Excel / CSV)</span>
+          <small>أو اسحب الملف هنا</small>
+        </label>
+        <button id="btnDownloadTemplate" class="btn btn-secondary">📥 تحميل شيت إكسيل نموذج</button>
+        <button id="btnExportExcel" class="btn btn-ghost">💾 حفظ الجدول كـ Excel</button>
+        <button id="btnPasteHint" class="btn btn-ghost" title="انسخ صفوف من Excel واضغط Ctrl+V هنا">📋 لصق من Excel (Ctrl+V)</button>
+      </div>
+
+      <div class="settings-grid">
+        <div class="setting-item">
+          <label class="switch-label">
+            <input type="checkbox" id="chkShowBrand" checked />
+            <span>إظهار اسم البراند / المحل على الملصق</span>
+          </label>
+          <input type="text" id="inpBrandName" value="الصياد" placeholder="اسم البراند أو المحل..." />
+        </div>
+
+        <div class="setting-item">
+          <label for="inpCurrency">العملة</label>
+          <input type="text" id="inpCurrency" value="ج" placeholder="ج" />
+        </div>
+
+        <div class="setting-item preview-item">
+          <label>معاينة الاستيكر الفعلي (35mm × 30mm مقسوم نصين)</label>
+          <div class="live-sticker-wrap">
+            <div id="liveStickerPreview" class="live-sticker"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Spreadsheet-style Editable Table -->
+    <section class="card table-card">
+      <div class="table-toolbar">
+        <div class="toolbar-left">
+          <span id="rowsStats" class="badge">0 منتج</span>
+          <button id="btnGenMissing" class="btn btn-sm btn-secondary">⚡ توليد باركود تلقائي للفارغ</button>
+        </div>
+        <div class="toolbar-right">
+          <button id="btnAddRow" class="btn btn-sm btn-primary">➕ إضافة صف</button>
+          <button id="btnClearAll" class="btn btn-sm btn-danger-ghost">🗑️ مسح الكل</button>
+        </div>
+      </div>
+
+      <div class="sheet-wrap">
+        <table class="sheet-table">
+          <thead>
+            <tr>
+              <th style="width:42px;">م</th>
+              <th>اسم المنتج</th>
+              <th style="width:190px;">الباركود</th>
+              <th style="width:110px;">السعر</th>
+              <th style="width:110px;">عدد الاستيكرات</th>
+              <th style="width:140px;">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="sheetTbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
+

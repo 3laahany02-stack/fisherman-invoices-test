@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>محول كشف الحساب إلى فاتورة شراء — الصياد</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./lib/pdf.min.js"></script>
+  <script src="./lib/pdf.worker.min.js"></script>
+</head>
+<body>
+  <!-- Control Panel (Screen Only - Hidden on Print) -->
+  <div class="app-controls no-print">
+    <header class="app-header">
+      <div class="brand">
+        <img src="../logo.png" alt="الصياد" class="brand-logo" />
+        <div>
+          <h1>محول كشف الحساب إلى فاتورة شراء</h1>
+          <p>ارفع ملف كشف الحساب (PDF) ليتم استخراج الأصناف تلقائياً وتجهيز الفاتورة للطباعة بنفس التصميم الرسمي</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnPrintClassic" class="btn btn-primary" disabled>
+          🖨️ طباعة (الشكل الأصلي)
+        </button>
+        <button id="btnPrintModern" class="btn btn-gold" disabled>
+          ✨ طباعة (التصميم المطور)
+        </button>
+      </div>
+    </header>
+
+    <!-- Upload Dropzone -->
+    <section class="upload-section">
+      <label for="pdfInput" id="dropZone" class="drop-zone">
+        <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden />
+        <div class="drop-icon">📄</div>
+        <div class="drop-text">
+          <strong>اضغط لاختيار ملف كشف الحساب (PDF)</strong>
+          <span>أو اسحب الملف وأفلته هنا</span>
+        </div>
+        <div id="fileNameBadge" class="file-badge hidden"></div>
+      </label>
+    </section>
+
+    <!-- Settings & Filters Bar (shown after PDF load) -->
+    <section id="editorSection" class="editor-section hidden">
+      <div class="meta-controls">
+        <div class="field">
+          <label for="inpTitle">عنوان الفاتورة</label>
+          <input type="text" id="inpTitle" value="فاتورة شراء" />
+        </div>
+        <div class="field">
+          <label for="inpCustomer">اسم العميل / المورد (السيد /)</label>
+          <input type="text" id="inpCustomer" placeholder="مثال: ابو مازن" />
+        </div>
+        <div class="field">
+          <label for="inpDate">تاريخ الفاتورة</label>
+          <input type="text" id="inpDate" placeholder="DD/MM/YYYY" />
+        </div>
+        <div class="field">
+          <label for="selDateFilter">تصفية بالتاريخ من الكشف</label>
+          <select id="selDateFilter">
+            <option value="ALL">كل التواريخ</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-info">
+          <span id="statsSummary" class="stats-pill">0 صنف محدد</span>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chkHidePrices" />
+            <span>إخفاء الأسعار (كميات فقط)</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chkShowSkipped" />
+            <span>إظهار حركات السداد/الأرصدة المستبعدة (<span id="skippedCount">0</span>)</span>
+          </label>
+        </div>
+        <div class="toolbar-actions">
+          <button id="btnAddRow" class="btn btn-secondary">➕ إضافة صنف</button>
+          <button id="btnSelectAll" class="btn btn-ghost">تحديد الكل</button>
+        </div>
+      </div>
+
+      <!-- Editable Table -->
+      <div class="editor-table-wrap">
+        <table class="editor-table">
+          <thead>
+            <tr>
+              <th style="width:42px;">تضمين</th>
+              <th style="width:42px;">م</th>
+              <th style="width:95px;">تاريخ الكشف</th>
+              <th>الصنف</th>
+              <th style="width:95px;">الكمية</th>
+              <th style="width:110px;">السعر</th>
+              <th style="width:120px;">الإجمالي</th>
+              <th style="width:95px;">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="editorTbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Exact Printable Invoice Area (Live Preview on Screen + Exact A4 on Print) -->
+  <div id="invoiceWrapper" class="invoice-wrapper hidden">
+    <div class="preview-banner no-print">
+      <div class="preview-tabs">
+        <button id="tabClassic" class="tab-btn active">الشكل الأصلي</button>
+        <button id="tabModern" class="tab-btn">✨ التصميم المطور</button>
+      </div>
+      <div class="preview-actions">
+        <button id="btnPrintClassicBottom" class="btn btn-primary btn-sm">🖨️ طباعة الأصلي</button>
+        <button id="btnPrintModernBottom" class="btn btn-gold btn-sm">✨ طباعة المطور</button>
+      </div>
+    </div>
+
+    <!-- TEMPLATE 1: Classic (Exact match to original PDF) -->
+    <main id="invoiceSheetClassic" class="invoice-sheet template-classic">
+      <div class="inv-logo-wrap">
+        <img src="../logo.png" alt="الصياد لملابس المحجبات" class="inv-logo" />
+      </div>
+
+      <h2 id="invTitle" class="inv-title">فاتورة شراء</h2>
+
+      <div class="inv-meta">
+        <div class="inv-meta-right">السيد / <span id="invCustomer"></span></div>
+        <div class="inv-meta-left">التاريخ: <span id="invDate"></span></div>
+      </div>
+
+      <table class="inv-table">
+        <thead>
+          <tr>
+            <th class="col-idx">م</th>
+            <th class="col-name">الصنف</th>
+            <th class="col-qty">الكمية</th>
+            <th class="col-price">السعر</th>
+            <th class="col-total">الإجمالي</th>
+          </tr>
+        </thead>
+        <tbody id="invTbody"></tbody>
+      </table>
+
+      <div class="inv-total-box">
+        الإجمالي الكلي: <span id="invGrandTotal">0</span> جنيه
+      </div>
+
+      <div class="inv-footer">
+        تم إصدار هذه الفاتورة بواسطة الصياد لملابس المحجبات
+      </div>
+    </main>
+
+    <!-- TEMPLATE 2: Modern Executive Design -->
+    <main id="invoiceSheetModern" class="invoice-sheet template-modern hidden">
+      <div class="mod-top-accent"></div>
+
+      <div class="mod-header">
+        <div class="mod-brand">
+          <img src="../logo.png" alt="الصياد لملابس المحجبات" class="mod-logo" />
+          <div class="mod-company">
+            <div class="mod-company-name">الصياد لملابس المحجبات</div>
+            <div class="mod-company-sub">أ / محمد الصياد • <span dir="ltr">01019521571</span></div>
+          </div>
+        </div>
+        <div class="mod-doc-badge">
+          <div id="modTitle" class="mod-doc-title">فاتورة شراء</div>
+          <div class="mod-doc-date">التاريخ: <span id="modDate"></span></div>
+        </div>
+      </div>
+
+      <div class="mod-summary-strip">
+        <div class="mod-summary-card mod-customer-card">
+          <span class="mod-label">السيد / العميل</span>
+          <strong id="modCustomer" class="mod-value"></strong>
+        </div>
+        <div class="mod-summary-card">
+          <span class="mod-label">عدد الأصناف</span>
+          <strong id="modItemCount" class="mod-value">0</strong>
+        </div>
+        <div class="mod-summary-card">
+          <span class="mod-label">إجمالي الكميات</span>
+          <strong id="modTotalQty" class="mod-value">0</strong>
+        </div>
+        <div class="mod-summary-card mod-highlight-card">
+          <span class="mod-label">الإجمالي الكلي</span>
+          <strong class="mod-value"><span id="modGrandTotalTop">0</span> ج.م</strong>
+        </div>
+      </div>
+
+      <table class="mod-table">
+        <thead>
+          <tr>
+            <th class="mcol-idx">م</th>
+            <th class="mcol-name">الصنف</th>
+            <th class="mcol-qty">الكمية</th>
+            <th class="mcol-price">سعر الوحدة</th>
+            <th class="mcol-total">الإجمالي</th>
+          </tr>
+        </thead>
+        <tbody id="modTbody"></tbody>
+      </table>
+
+      <div class="mod-words-box">
+        <span class="mod-words-label">المبلغ كتابةً:</span>
+        <span id="modAmountWords" class="mod-words-val"></span>
+      </div>
+
+      <div class="mod-footer">
+        <span>الصياد لملابس المحجبات</span>
+        <span>•</span>
+        <span>أ / محمد الصياد: <strong dir="ltr">01019521571</strong></span>
+      </div>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
+
