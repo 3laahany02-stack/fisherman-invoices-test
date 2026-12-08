@@ -1237,9 +1237,13 @@
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
       <input id="waReceiptPhoneInput" type="tel" dir="ltr" placeholder="01xxxxxxxxx" style="flex:1;min-width:150px;height:40px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.4);background:rgba(255,255,255,0.95);color:#0f172a;font-weight:800;font-size:14px;padding:0 12px;text-align:left;outline:none;">
-      <button type="button" id="sendWaClientBtn" style="height:40px;padding:0 16px;border-radius:10px;border:none;background:#25D366;color:#052e16;font-weight:900;font-size:14px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
-        <span>📲</span>
-        <span>إرسال واتساب الآن</span>
+      <button type="button" id="sendWaClientBtn" style="height:40px;padding:0 14px;border-radius:10px;border:none;background:#25D366;color:#052e16;font-weight:900;font-size:13.5px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+        <span>💬</span>
+        <span>إرسال كنص</span>
+      </button>
+      <button type="button" id="copyImgOpenWaBtn" style="height:40px;padding:0 14px;border-radius:10px;border:none;background:#facc15;color:#422006;font-weight:900;font-size:13.5px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+        <span>🖼️</span>
+        <span>نسخ الصورة + فتح شات العميل</span>
       </button>
       <button type="button" id="copyWaMsgBtn" style="height:40px;padding:0 12px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.12);color:#fff;font-weight:800;font-size:12.5px;cursor:pointer;font-family:inherit;">
         📋 نسخ النص
@@ -3029,6 +3033,7 @@ function openReceipt(invoice){
       const badge = document.getElementById('waCustomerBadge');
       const preview = document.getElementById('waMessagePreview');
       const sendBtn = document.getElementById('sendWaClientBtn');
+      const copyImgOpenBtn = document.getElementById('copyImgOpenWaBtn');
       const copyBtn = document.getElementById('copyWaMsgBtn');
       const msgText = buildInvoiceWhatsAppMessage(invoice);
       if(phoneInput) phoneInput.value = phoneVal;
@@ -3046,6 +3051,56 @@ function openReceipt(invoice){
           if(invoice.party) saveCustomerPhone(invoice.party, rawPhone);
           const url = `https://wa.me/${intl}?text=${encodeURIComponent(msgText)}`;
           window.open(url, '_blank', 'noopener,noreferrer');
+        };
+      }
+      if(copyImgOpenBtn){
+        copyImgOpenBtn.onclick = async ()=>{
+          const rawPhone = (phoneInput ? phoneInput.value : phoneVal).trim();
+          const intl = normalizeWhatsAppPhone(rawPhone);
+          if(!intl || intl.length < 10){
+            showToast('⚠️ يرجى إدخال رقم واتساب صحيح للعميل (مثال: 01112456037)');
+            if(phoneInput) phoneInput.focus();
+            return;
+          }
+          if(invoice.party) saveCustomerPhone(invoice.party, rawPhone);
+          const target = document.getElementById('receipt');
+          if(!target) return;
+          const origHtml = copyImgOpenBtn.innerHTML;
+          copyImgOpenBtn.disabled = true;
+          copyImgOpenBtn.textContent = '⏳ جارِ نسخ الصورة...';
+          try{
+            const canvas = await html2canvas(target, {backgroundColor:'#ffffff', scale:2});
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+            if(!blob) throw new Error('blob_failed');
+            let copied = false;
+            if(navigator.clipboard && typeof window.ClipboardItem === 'function'){
+              try{
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                copied = true;
+              }catch(clipErr){
+                console.warn('Clipboard image copy failed:', clipErr);
+              }
+            }
+            if(copied){
+              showToast('🖼️ تم نسخ الصورة! اعمل لصق (Ctrl+V) داخل الشات واضغط إرسال');
+            } else {
+              const dlUrl = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = dlUrl;
+              a.download = `فاتورة-${invoice.number || Date.now()}.png`;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(()=>{ if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(dlUrl); }, 30000);
+              showToast('📥 تم حفظ الصورة (المتصفح لا يدعم نسخ الصور) — أرفقها داخل الشات');
+            }
+            window.open(`https://wa.me/${intl}`, '_blank', 'noopener,noreferrer');
+          }catch(e){
+            console.error(e);
+            showToast('حصلت مشكلة في تجهيز صورة الفاتورة');
+          }finally{
+            copyImgOpenBtn.disabled = false;
+            copyImgOpenBtn.innerHTML = origHtml;
+          }
         };
       }
       if(copyBtn){
