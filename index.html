@@ -224,9 +224,7 @@
   }
   .topbar-nav-row{
     display:flex;align-items:center;gap:6px;
-    overflow-x:auto;padding-bottom:2px;
-    -webkit-overflow-scrolling:touch;
-    scrollbar-width:none;
+    flex-wrap:wrap;padding-bottom:2px;
   }
   .topbar-nav-row::-webkit-scrollbar{display:none;}
   .nav-tab-btn{
@@ -1229,6 +1227,30 @@
     <span>✅ تم حفظ الفاتورة بنجاح! هل تريد مشاركتها كصورة؟</span>
   </div>
 
+  <div id="whatsappSendBox" style="display:none;background:linear-gradient(135deg,#075E54,#128C7E);color:#fff;padding:14px 16px;border-radius:14px;margin:0 0 14px;box-shadow:0 6px 18px rgba(18,140,126,0.28);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <div style="font-weight:900;font-size:15px;display:flex;align-items:center;gap:6px;">
+        <span>💬</span>
+        <span>إرسال الفاتورة لواتساب العميل</span>
+      </div>
+      <span id="waCustomerBadge" style="font-size:12px;font-weight:700;background:rgba(255,255,255,0.18);padding:3px 10px;border-radius:999px;"></span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+      <input id="waReceiptPhoneInput" type="tel" dir="ltr" placeholder="01xxxxxxxxx" style="flex:1;min-width:150px;height:40px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.4);background:rgba(255,255,255,0.95);color:#0f172a;font-weight:800;font-size:14px;padding:0 12px;text-align:left;outline:none;">
+      <button type="button" id="sendWaClientBtn" style="height:40px;padding:0 16px;border-radius:10px;border:none;background:#25D366;color:#052e16;font-weight:900;font-size:14px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+        <span>📲</span>
+        <span>إرسال واتساب الآن</span>
+      </button>
+      <button type="button" id="copyWaMsgBtn" style="height:40px;padding:0 12px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.12);color:#fff;font-weight:800;font-size:12.5px;cursor:pointer;font-family:inherit;">
+        📋 نسخ النص
+      </button>
+    </div>
+    <details style="background:rgba(0,0,0,0.18);border-radius:10px;padding:8px 10px;">
+      <summary style="cursor:pointer;font-size:12px;font-weight:800;opacity:0.95;">👁️ معاينة نص الرسالة التي ستصل للعميل</summary>
+      <pre id="waMessagePreview" style="margin:8px 0 0;white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.65;color:#ecfdf5;background:rgba(0,0,0,0.2);padding:10px;border-radius:8px;"></pre>
+    </details>
+  </div>
+
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
     <button class="btn btn-ghost" id="newInvoiceFromReceiptBtn" style="font-weight:700;">➕ فاتورة جديدة</button>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1646,8 +1668,82 @@ function isRob3Store(storeName){
   return s === "مخزون العربيه الربع" || s === "مخزون العربية الربع" || s.includes("الربع");
 }
 
+const DEFAULT_CUSTOMER_PHONES = {
+  "علاء هاني": "01112456037"
+};
+const CUSTOMER_PHONES_KEY = "customer:phones:v1";
+
+function loadCustomerPhonesMap(){
+  let saved = {};
+  try{
+    const raw = localStorage.getItem(CUSTOMER_PHONES_KEY);
+    if(raw) saved = JSON.parse(raw) || {};
+  }catch(e){}
+  return Object.assign({}, DEFAULT_CUSTOMER_PHONES, saved);
+}
+
+function getCustomerPhone(name){
+  const key = (name || "").trim();
+  if(!key) return "";
+  const map = loadCustomerPhonesMap();
+  return map[key] || "";
+}
+
+function saveCustomerPhone(name, phone){
+  const key = (name || "").trim();
+  const val = (phone || "").trim();
+  if(!key || !val) return;
+  try{
+    const map = loadCustomerPhonesMap();
+    map[key] = val;
+    localStorage.setItem(CUSTOMER_PHONES_KEY, JSON.stringify(map));
+  }catch(e){}
+}
+
+function normalizeWhatsAppPhone(raw){
+  let digits = String(raw || "").replace(/[^\d]/g, "");
+  if(!digits) return "";
+  if(digits.startsWith("00")) digits = digits.slice(2);
+  if(digits.startsWith("01") && digits.length === 11) digits = "2" + digits;
+  else if(digits.startsWith("1") && digits.length === 10) digits = "20" + digits;
+  return digits;
+}
+
+function buildInvoiceWhatsAppMessage(inv){
+  const t = typeMeta(inv.type);
+  const lines = [];
+  lines.push(`*${t.label} — ${inv.shopName || "الصياد"}*`);
+  lines.push(`رقم الفاتورة: ${inv.number}`);
+  lines.push(`التاريخ: ${inv.date}`);
+  if(inv.party) lines.push(`${t.partyLabel}: ${inv.party}`);
+  if(inv.area) lines.push(`المنطقة: ${inv.area}`);
+  if(inv.deviceName) lines.push(`المندوب: ${inv.deviceName}`);
+  lines.push("──────────────");
+  lines.push("*الأصناف:*");
+  (inv.items || []).forEach((it, idx)=>{
+    const unitTxt = it.unit === 'dozen' ? 'دستة' : 'قطعة';
+    lines.push(`${idx + 1}. ${it.name} — ${it.qty} ${unitTxt} × ${fmt(it.price)} = ${fmt(it.total)} ج`);
+  });
+  lines.push("──────────────");
+  lines.push(`*الإجمالي الكلي:* ${fmt(inv.total)} ج`);
+  const pay = inv.pay || {};
+  const paidCash = Number(pay.cash) || 0;
+  const paidVf = Number(pay.vodafone) || 0;
+  const paidInsta = Number(pay.instapay) || 0;
+  const credit = Number(pay.credit) || 0;
+  if(paidCash > 0) lines.push(`المدفوع نقدي: ${fmt(paidCash)} ج`);
+  if(paidVf > 0) lines.push(`المدفوع فودافون كاش: ${fmt(paidVf)} ج`);
+  if(paidInsta > 0) lines.push(`المدفوع انستاباي: ${fmt(paidInsta)} ج`);
+  if(credit > 0) lines.push(`*المتبقي (آجل):* ${fmt(credit)} ج`);
+  if(inv.note) lines.push(`ملاحظات: ${inv.note}`);
+  lines.push("──────────────");
+  lines.push(`شكراً لتعاملكم مع ${inv.shopName || "الصياد"}`);
+  return lines.join("\n");
+}
+
 function getCustomersForStore(storeName){
-  return isRob3Store(storeName) ? CUSTOMERS_ROB3 : CUSTOMERS_GENERAL;
+  const base = isRob3Store(storeName) ? CUSTOMERS_ROB3 : CUSTOMERS_GENERAL;
+  return base.includes("علاء هاني") ? base : ["علاء هاني", ...base];
 }
 
 function detectCustomerArea(name){
@@ -2204,6 +2300,10 @@ function renderPartyCard(){
           <div class="area-dropdown" id="areaDropdown">${areaOptionsHtml}</div>
         </div>
       </div>
+      <div class="field" style="margin-top:10px;">
+        <label style="font-weight:700;">📱 رقم واتساب العميل (لإرسال الفاتورة تلقائياً بعد التأكيد)</label>
+        <input id="partyPhoneInput" type="tel" dir="ltr" value="${state.partyPhone||getCustomerPhone(state.party)||""}" placeholder="01xxxxxxxxx" style="text-align:left;font-weight:700;">
+      </div>
       <div style="display:flex;align-items:center;justify-content:space-between;background:var(--surface-subtle);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-top:10px;">
         <span style="font-size:12.5px;font-weight:700;color:var(--brand-ink);display:flex;align-items:center;gap:6px;">
           <span>🏬 مخزنك الحالي:</span>
@@ -2247,6 +2347,12 @@ function renderPartyCard(){
     }
     setupAutocomplete(document.getElementById('partyInput'), document.getElementById('partyDropdown'), v=>{
       state.party = v;
+      const knownPhone = getCustomerPhone(v);
+      const pPhoneInp = document.getElementById('partyPhoneInput');
+      if(knownPhone){
+        state.partyPhone = knownPhone;
+        if(pPhoneInp) pPhoneInp.value = knownPhone;
+      }
       if(!state.area || !state.area.trim()){
         const detected = detectCustomerArea(v);
         if(detected){
@@ -2258,6 +2364,13 @@ function renderPartyCard(){
       updateSaveEnabled();
       saveDraft();
     });
+    const partyPhoneEl = document.getElementById('partyPhoneInput');
+    if(partyPhoneEl){
+      partyPhoneEl.addEventListener('input', e=>{
+        state.partyPhone = e.target.value;
+        saveDraft();
+      });
+    }
     setupAutocomplete(document.getElementById('areaInput'), document.getElementById('areaDropdown'), v=>{ state.area = v; updateSaveEnabled(); saveDraft(); });
     const invStoreSel = document.getElementById('invoiceStoreSelect');
     if(invStoreSel){
@@ -2652,6 +2765,7 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
     deviceName: deviceName || "عام",
     store: state.store || savedUserInventory || "مخزون رئيسي",
     party: state.party,
+    partyPhone: (state.partyPhone || getCustomerPhone(state.party) || "").trim(),
     area: state.area,
     fromStore: state.fromStore,
     toStore: state.toStore,
@@ -2668,6 +2782,9 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
     date: new Date().toLocaleDateString('ar-EG'),
     createdAt: Date.now()
   };
+  if(invoice.party && invoice.partyPhone){
+    saveCustomerPhone(invoice.party, invoice.partyPhone);
+  }
   const ok = await saveInvoiceToStorage(invoice);
   if(ok){
     try { await adjustStockForInvoice(invoice, false); } catch(e){ console.error(e); }
@@ -2900,6 +3017,50 @@ function openReceipt(invoice){
     ${invoice.note ? `<div class="r-footer">${invoice.note}</div>` : ""}
     <div class="r-footer">شكراً لتعاملكم معنا</div>
   `;
+  // إعداد صندوق إرسال الواتساب للعميل
+  const waBox = document.getElementById('whatsappSendBox');
+  if(waBox){
+    if(isTransfer){
+      waBox.style.display = 'none';
+    } else {
+      waBox.style.display = 'block';
+      const phoneVal = (invoice.partyPhone || getCustomerPhone(invoice.party) || "").trim();
+      const phoneInput = document.getElementById('waReceiptPhoneInput');
+      const badge = document.getElementById('waCustomerBadge');
+      const preview = document.getElementById('waMessagePreview');
+      const sendBtn = document.getElementById('sendWaClientBtn');
+      const copyBtn = document.getElementById('copyWaMsgBtn');
+      const msgText = buildInvoiceWhatsAppMessage(invoice);
+      if(phoneInput) phoneInput.value = phoneVal;
+      if(badge) badge.textContent = invoice.party ? `العميل: ${invoice.party}` : "";
+      if(preview) preview.textContent = msgText;
+      if(sendBtn){
+        sendBtn.onclick = ()=>{
+          const rawPhone = (phoneInput ? phoneInput.value : phoneVal).trim();
+          const intl = normalizeWhatsAppPhone(rawPhone);
+          if(!intl || intl.length < 10){
+            showToast('⚠️ يرجى إدخال رقم واتساب صحيح للعميل (مثال: 01112456037)');
+            if(phoneInput) phoneInput.focus();
+            return;
+          }
+          if(invoice.party) saveCustomerPhone(invoice.party, rawPhone);
+          const url = `https://wa.me/${intl}?text=${encodeURIComponent(msgText)}`;
+          window.open(url, '_blank', 'noopener,noreferrer');
+        };
+      }
+      if(copyBtn){
+        copyBtn.onclick = async ()=>{
+          try{
+            await navigator.clipboard.writeText(msgText);
+            showToast('تم نسخ نص رسالة الواتساب ✅');
+          }catch(e){
+            showToast('تعذر النسخ التلقائي — يمكنك تحديد النص من المعاينة');
+          }
+        };
+      }
+    }
+  }
+
   showScreen('receipt');
 }
 
