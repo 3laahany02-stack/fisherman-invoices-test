@@ -2307,6 +2307,10 @@ function renderPartyCard(){
       <div class="field" style="margin-top:10px;">
         <label style="font-weight:700;">📱 رقم واتساب العميل (لإرسال الفاتورة تلقائياً بعد التأكيد)</label>
         <input id="partyPhoneInput" type="tel" dir="ltr" value="${state.partyPhone||getCustomerPhone(state.party)||""}" placeholder="01xxxxxxxxx" style="text-align:left;font-weight:700;">
+        <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;font-weight:700;color:var(--brand-ink);cursor:pointer;">
+          <input type="checkbox" id="autoWaAfterSaveChk" ${state.autoWaAfterSave === false ? "" : "checked"} style="width:16px;height:16px;accent-color:#16a34a;">
+          <span>📲 فتح واتساب العميل ونسخ صورة الفاتورة في الحافظة تلقائياً فور الحفظ</span>
+        </label>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;background:var(--surface-subtle);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-top:10px;">
         <span style="font-size:12.5px;font-weight:700;color:var(--brand-ink);display:flex;align-items:center;gap:6px;">
@@ -2372,6 +2376,13 @@ function renderPartyCard(){
     if(partyPhoneEl){
       partyPhoneEl.addEventListener('input', e=>{
         state.partyPhone = e.target.value;
+        saveDraft();
+      });
+    }
+    const autoWaChk = document.getElementById('autoWaAfterSaveChk');
+    if(autoWaChk){
+      autoWaChk.addEventListener('change', e=>{
+        state.autoWaAfterSave = !!e.target.checked;
         saveDraft();
       });
     }
@@ -2795,9 +2806,16 @@ document.getElementById('saveBtn').addEventListener('click', async ()=>{
   }
   showToast(ok ? 'تم حفظ الفاتورة بنجاح ✅' : 'الفاتورة اتحفظت مؤقت بس حصلت مشكلة في التخزين');
 
+  const shouldAutoWa = state.autoWaAfterSave !== false;
+
   // عرض الفاتورة فوراً للمستخدم
   openReceipt(invoice);
   resetForm();
+
+  // فتح واتساب العميل + نسخ صورة الفاتورة في الحافظة تلقائياً فور الحفظ
+  if(shouldAutoWa && invoice.type !== 'transfer' && normalizeWhatsAppPhone(invoice.partyPhone).length >= 10){
+    copyReceiptImageAndOpenWhatsApp(invoice, invoice.partyPhone, document.getElementById('copyImgOpenWaBtn'));
+  }
 
   // الترحيل في الخلفية عشان ميعطلش الواجهة
   syncInvoiceToSheet(invoice).then(sync => {
@@ -2964,6 +2982,66 @@ document.getElementById('exportAllBtn').addEventListener('click', async ()=>{
   btn.textContent = origText;
 });
 
+async function copyReceiptImageAndOpenWhatsApp(invoice, rawPhone, btnEl){
+  const intl = normalizeWhatsAppPhone(rawPhone);
+  if(!intl || intl.length < 10){
+    showToast('⚠️ يرجى إدخال رقم واتساب صحيح للعميل (مثال: 01112456037)');
+    const phoneInput = document.getElementById('waReceiptPhoneInput');
+    if(phoneInput) phoneInput.focus();
+    return;
+  }
+  if(invoice && invoice.party) saveCustomerPhone(invoice.party, rawPhone);
+  const target = document.getElementById('receipt');
+  if(!target) return;
+  const origHtml = btnEl ? btnEl.innerHTML : "";
+  if(btnEl){
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ جارِ نسخ الصورة وفتح واتساب...';
+  }
+  try{
+    // ننتظر رسم الفاتورة بالكامل قبل تصويرها
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const canvas = await html2canvas(target, {backgroundColor:'#ffffff', scale:2});
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if(!blob) throw new Error('blob_failed');
+    let copied = false;
+    if(navigator.clipboard && typeof window.ClipboardItem === 'function'){
+      try{
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copied = true;
+      }catch(clipErr){
+        console.warn('Clipboard image copy failed:', clipErr);
+      }
+    }
+    if(copied){
+      showToast('🖼️ تم نسخ الصورة في الحافظة! اعمل لصق داخل الشات واضغط إرسال');
+    } else {
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = `فاتورة-${(invoice && invoice.number) || Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(()=>{ if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(dlUrl); }, 30000);
+      showToast('📥 تم حفظ الصورة (المتصفح لا يدعم نسخ الصور) — أرفقها داخل الشات');
+    }
+    const waUrl = `https://wa.me/${intl}`;
+    const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
+    if(!opened){
+      // في حالة الموبايل منع popup، نفتح واتساب مباشرة
+      window.location.href = waUrl;
+    }
+  }catch(e){
+    console.error(e);
+    showToast('حصلت مشكلة في تجهيز صورة الفاتورة');
+  }finally{
+    if(btnEl){
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
+  }
+}
+
 /* ================= RECEIPT VIEW ================= */
 function openReceipt(invoice){
   currentReceiptInvoiceId = invoice.id;
@@ -3054,53 +3132,9 @@ function openReceipt(invoice){
         };
       }
       if(copyImgOpenBtn){
-        copyImgOpenBtn.onclick = async ()=>{
+        copyImgOpenBtn.onclick = ()=>{
           const rawPhone = (phoneInput ? phoneInput.value : phoneVal).trim();
-          const intl = normalizeWhatsAppPhone(rawPhone);
-          if(!intl || intl.length < 10){
-            showToast('⚠️ يرجى إدخال رقم واتساب صحيح للعميل (مثال: 01112456037)');
-            if(phoneInput) phoneInput.focus();
-            return;
-          }
-          if(invoice.party) saveCustomerPhone(invoice.party, rawPhone);
-          const target = document.getElementById('receipt');
-          if(!target) return;
-          const origHtml = copyImgOpenBtn.innerHTML;
-          copyImgOpenBtn.disabled = true;
-          copyImgOpenBtn.textContent = '⏳ جارِ نسخ الصورة...';
-          try{
-            const canvas = await html2canvas(target, {backgroundColor:'#ffffff', scale:2});
-            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-            if(!blob) throw new Error('blob_failed');
-            let copied = false;
-            if(navigator.clipboard && typeof window.ClipboardItem === 'function'){
-              try{
-                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                copied = true;
-              }catch(clipErr){
-                console.warn('Clipboard image copy failed:', clipErr);
-              }
-            }
-            if(copied){
-              showToast('🖼️ تم نسخ الصورة! اعمل لصق (Ctrl+V) داخل الشات واضغط إرسال');
-            } else {
-              const dlUrl = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = dlUrl;
-              a.download = `فاتورة-${invoice.number || Date.now()}.png`;
-              document.body.appendChild(a);
-              a.click();
-              setTimeout(()=>{ if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(dlUrl); }, 30000);
-              showToast('📥 تم حفظ الصورة (المتصفح لا يدعم نسخ الصور) — أرفقها داخل الشات');
-            }
-            window.open(`https://wa.me/${intl}`, '_blank', 'noopener,noreferrer');
-          }catch(e){
-            console.error(e);
-            showToast('حصلت مشكلة في تجهيز صورة الفاتورة');
-          }finally{
-            copyImgOpenBtn.disabled = false;
-            copyImgOpenBtn.innerHTML = origHtml;
-          }
+          copyReceiptImageAndOpenWhatsApp(invoice, rawPhone, copyImgOpenBtn);
         };
       }
       if(copyBtn){
